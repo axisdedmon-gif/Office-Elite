@@ -1,43 +1,96 @@
-# Office Elite™ for Android
+<div align="center">
 
-Documents, spreadsheets, presentations, images and PDF in one app, by Dedmon Technologies.
-It is the same program as on Windows and Linux, with the same windows, menus and file formats.
+<img src="docs/pictures/logo.png" width="96" alt="">
 
-**[Download the APK](../../releases/latest/download/Office-Elite-Android.apk)** (64-bit ARM phones and tablets, Android 8 or newer)
+# Office Elite™ by Dedmon Technologies
 
-Open the file on the phone. Android asks once to allow installing apps from your browser or file manager.
-At the first start the app unpacks itself, which needs about 330 MB of free space.
+**Documents, spreadsheets, presentations, images and PDF in one program.**
+No account, no subscription, no internet needed.
 
-## With your fingers
+[**Windows**](../../releases/latest/download/Office-Elite-Windows.zip) &nbsp;·&nbsp;
+[**Linux**](../../releases/latest/download/Office-Elite-Linux.zip) &nbsp;·&nbsp;
+[**Android**](../../releases/latest/download/Office-Elite-Android.apk)
 
-| Do this | and it |
-|---|---|
-| Tap | clicks |
-| Drag | scrolls; draws with a drawing tool, moves something already selected |
-| Hold, then let go | opens the right-click menu |
-| Hold, then drag | selects text or cells |
-| Two fingers | zoom and pan |
-| Turn the phone | more room for the toolbar and the live previews |
+</div>
 
-A mouse and a keyboard work too. *Scan* uses the camera, *Print* uses Android's printing.
-Files are saved in the phone's own Documents and Downloads. The app has no internet permission.
+![The start screen with templates](docs/pictures/start.png)
 
-## Build it
+## Install
 
-Every push to `main` builds the app, tries it on two Android versions, signs it and publishes a release.
-`setup.sh` does the whole setup from Termux. The signing key lives in the repository's secrets:
-`KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`.
+| | Download | Then | Needs |
+|---|---|---|---|
+| **Windows** | [Office-Elite-Windows.zip](../../releases/latest/download/Office-Elite-Windows.zip) | Right-click the zip, choose **Extract All**, open the new folder and double-click **Office Elite**. | Windows 10 or 11, 64-bit |
+| **Linux** | [Office-Elite-Linux.zip](../../releases/latest/download/Office-Elite-Linux.zip) | Unzip it and run **office-elite**. To put it in your application menu, run `./add-to-menu.sh` once. | 64-bit Intel or AMD PC with a desktop |
+| **Android** | [Office-Elite-Android.apk](../../releases/latest/download/Office-Elite-Android.apk) | Open the file on the phone and allow installing when Android asks. Turn on **Allow access to manage all files** at the first start. | Android 8 or newer, 64-bit ARM, 330 MB free |
 
-On an Ubuntu 24.04 PC with the Android SDK: `tools/build.sh aarch64 1.3.0 1 Office-Elite.apk`
+**Windows says "Windows protected your PC"?** The program has no paid publisher certificate yet. Choose **More info**, then **Run anyway**.
 
-| Folder | What is in it |
-|---|---|
-| `app` | Office Elite itself; `office_elite/phone.py` is everything that is only for phones |
-| `android` | the Android app around it |
-| `native` | the small display helper and the changes to the bundled display server |
-| `tools` | the build |
+**Linux opens a text editor instead?** Right-click `office-elite`, choose **Properties** and allow running it as a program.
 
-## License
+**Scanning on Linux** needs the system's scanner package, `sane-utils` or `sane-backends`.
 
-Office Elite is under the MIT License (`app/LICENSE`). The APK also contains free software under other licenses, listed with their
-texts and sources inside the app's `licenses/PARTS.txt`. Poppler, which reads PDF pages, is under the GNU General Public License.
+## What is in it
+
+### Documents
+![An MLA paper with live APA and Chicago versions beside it](docs/pictures/document.png)
+
+Papers, letters, résumés and anything else on a page. **MLA, APA and Chicago** papers format themselves, and while you write in one style
+the other two appear live beside your page. One click on **Use this** switches. Citations and the source list are written in the right style for you.
+Also: tables with ready-made looks, pictures, links, lists, page numbers, find and replace.
+**[Tutorial: write a paper](docs/documents.md)**
+
+### Spreadsheets
+![A monthly budget with a chart](docs/pictures/spreadsheet.png)
+
+Formulas with about 100 functions, from `SUM` to `XLOOKUP`, plus charts, sorting, filters, number formats, frozen rows and several sheets in a file.
+Templates for a budget, invoice, weekly schedule, grade book and task list already do the math.
+**[Tutorial: make a budget](docs/spreadsheets.md)**
+
+### Presentations
+![A slide deck in the Story theme](docs/pictures/presentation.png)
+
+Themes, layouts, shapes, pictures and speaker notes, with a full-screen slideshow.
+**[Tutorial: build a slideshow](docs/presentations.md)**
+
+### Images
+![A banner with three layers](docs/pictures/image.png)
+
+A picture editor with layers, masks, selections, brushes, clone stamp, gradients, text, color adjustments and filters. It opens and saves Photoshop files.
+**[Tutorial: edit a picture](docs/images.md)**
+
+### PDF and scans
+![A PDF open for editing](docs/pictures/pdf.png)
+
+Read, search and fill in PDFs, change the words on a page, highlight, draw, sign, black out, add a password, and turn, move, split or combine pages.
+Scan paper, or photograph it, and the page is straightened, cleaned and made searchable.
+**[Tutorial: edit, sign and scan](docs/pdf.md)**
+
+### On your phone
+![Four screens of the phone version](docs/pictures/phone.png)
+
+The Android app is the same program with the same menus, worked with your fingers. *Scan* uses the camera.
+**[Tutorial: working with your fingers](docs/phone.md)**
+
+## Files it opens and saves
+
+| | Opens | Saves or exports |
+|---|---|---|
+| Documents | Word `.docx`, `.txt`, `.md` | Word `.docx`, PDF, `.txt` |
+| Spreadsheets | Excel `.xlsx`, `.csv`, `.tsv` | Excel `.xlsx`, PDF, `.csv`, `.tsv` |
+| Presentations | PowerPoint `.pptx` | PowerPoint `.pptx`, PDF, `.png` |
+| Images | `.psd`, `.png`, `.jpg`, `.webp`, `.bmp`, `.gif`, `.tif` | `.psd`, `.png`, `.jpg`, PDF |
+| PDF | `.pdf` | `.pdf`, Word `.docx`, `.txt`, `.png` |
+
+Older `.doc`, `.xls` and `.ppt` files are not supported.
+
+## Your work stays yours
+
+Files are saved on your own device. The Android app has no internet permission at all. Unsaved work is kept as a recovery copy and offered again
+the next time you open the program.
+
+## For developers
+
+[How the project is put together and built](docs/building.md)
+
+Office Elite is under the [MIT License](app/LICENSE). The downloads also contain free software under other licenses, listed with their texts and
+sources inside each download (`Licenses/PARTS.txt`; in the Android app, `licenses/PARTS.txt`). Poppler, which reads PDF pages, is under the GNU General Public License.

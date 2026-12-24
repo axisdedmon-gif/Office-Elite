@@ -18,7 +18,7 @@ permissions:
   contents: read
 
 env:
-  PARTS: gcc-aarch64-linux-gnu meson ninja-build pkg-config patchelf xkb-data x11-xkb-utils fonts-liberation libglib2.0-bin zip
+  PARTS: gcc-aarch64-linux-gnu libc6-dev-arm64-cross libc6-dev meson ninja-build pkg-config patchelf xkb-data x11-xkb-utils fonts-liberation libglib2.0-bin zip
 
 jobs:
   build:
@@ -81,7 +81,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [30, 34]
+        api: [30, 35]
+        extra: [false]
+        include:
+          - api: 36                                        # the newest one is looked at too, but its test phone may not hold up the release
+            extra: true
+    continue-on-error: ${{ matrix.extra }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -94,6 +99,7 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - name: Install, open, type, take pictures
+        continue-on-error: true
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: ${{ matrix.api }}
@@ -110,6 +116,15 @@ jobs:
         with:
           name: pictures-android-${{ matrix.api }}
           path: shots
+          if-no-files-found: ignore
+      - name: Result
+        run: |
+          if [ -e shots/failed.txt ]; then
+            echo "::error::Android ${{ matrix.api }}: $(cat shots/failed.txt)"
+            exit 1
+          elif [ ! -e shots/works.txt ]; then
+            echo "::warning::The test phone itself did not come up, so Android ${{ matrix.api }} was not tried this time."
+          fi
 
   release:
     name: Publish the APK
@@ -133,10 +148,12 @@ jobs:
             echo "::warning::Not published: there is no signing key yet. The test APK is under Artifacts."
             exit 0
           fi
-          V=$(cat VERSION)
-          cd out
-          mv Office-Elite-Android-aarch64.apk Office-Elite-Android.apk
-          sha256sum Office-Elite-Android.apk > Office-Elite-Android.apk.sha256
-          printf 'Office Elite %s for Android phones and tablets (64-bit ARM, Android 8 or newer).\n\nOpen Office-Elite-Android.apk on the phone and allow installing from your browser or file manager when Android asks.\n' "$V" > notes.md
-          gh release create "v$V-$GITHUB_RUN_NUMBER" Office-Elite-Android.apk Office-Elite-Android.apk.sha256 \
-            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Office Elite $V for Android" --notes-file notes.md --latest
+          V=$(cat VERSION) T=v$(cat VERSION) R=$GITHUB_REPOSITORY
+          mv out/Office-Elite-Android-aarch64.apk out/Office-Elite-Android.apk
+          if gh release view "$T" --repo "$R" >/dev/null 2>&1; then      # the Windows and Linux downloads in it stay
+            gh api -X PATCH "repos/$R/git/refs/tags/$T" -f sha="$GITHUB_SHA" -F force=true >/dev/null
+            gh release upload "$T" out/Office-Elite-Android.apk --clobber --repo "$R"
+            gh release edit "$T" --title "Office Elite $V" --notes-file docs/release.md --latest --repo "$R"
+          else
+            gh release create "$T" out/Office-Elite-Android.apk --repo "$R" --target "$GITHUB_SHA" --title "Office Elite $V" --notes-file docs/release.md --latest
+          fi

@@ -11,7 +11,9 @@ JAR=$( (ls "$SDK"/platforms/android-3[4-9]/android.jar "$SDK"/platforms/android-
 echo "using $JAR and ${BT:-the installed tools}"
 rm -rf "$W"; mkdir -p "$W"/{res,gen,classes,dex,assets,lib/$ABI}
 aapt2 compile --dir "$HERE/android/res" -o "$W/res.zip"
-aapt2 link -o "$W/base.apk" -I "$JAR" --manifest "$HERE/android/AndroidManifest.xml" --java "$W/gen" --min-sdk-version 26 --target-sdk-version 28 \
+cp "$HERE/android/AndroidManifest.xml" "$W/"
+case $JAR in *android-23*) sed -i 's/ android:requestLegacyExternalStorage="true"//' "$W/AndroidManifest.xml" ;; esac      # only matters on Android 10; that old kit does not know it
+aapt2 link -o "$W/base.apk" -I "$JAR" --manifest "$W/AndroidManifest.xml" --java "$W/gen" --min-sdk-version 26 --target-sdk-version 36 \
     --version-name "$VERSION" --version-code "$CODE" "$W/res.zip"
 javac -nowarn -Xlint:-options -source 8 -target 8 -bootclasspath "$JAR" -d "$W/classes" $(find "$HERE/android/src" "$W/gen" -name '*.java')
 if command -v d8 >/dev/null; then
@@ -25,6 +27,9 @@ cp "$PARTS"/jni/*.so "$W/lib/$ABI/"
 cp "$W/base.apk" "$W/all.apk"
 (cd "$W/dex"; zip -q -X "$W/all.apk" classes.dex)
 (cd "$W"; zip -q -X -0 all.apk assets/parts.zip assets/version; zip -q -X -9 all.apk lib/"$ABI"/*.so)
+if unzip -v "$W/all.apk" resources.arsc | grep -q Defl; then      # Android wants this one stored as it is
+    (cd "$W"; unzip -qo all.apk resources.arsc; zip -q -d all.apk resources.arsc; zip -q -X -0 all.apk resources.arsc)
+fi
 zipalign -f 4 "$W/all.apk" "$W/aligned.apk"
 if [ -z "${KEYSTORE:-}" ]; then
     echo "NOTE: no signing key given; signing with a throw-away key, for testing only"

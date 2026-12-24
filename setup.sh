@@ -3,7 +3,10 @@
 # Safe to run again: it picks up where it stopped and never replaces an existing key.
 set -uo pipefail
 cd "$(dirname "$0")" || exit 1
-REPO=${REPO:-office-elite-android}
+REPO=${REPO:-Office-Elite}
+OLD=office-elite-android                               # what the first setup called it
+ABOUT="Office Elite™ by Dedmon Technologies: documents, spreadsheets, presentations, images and PDF for Windows, Linux and Android"
+V=v$(cat VERSION)
 KEYS=$HOME/office-elite-key
 LOG=/sdcard/Download/office-elite-build-log.txt
 B=$'\e[1m' N=$'\e[0m' G=$'\e[32m' R=$'\e[31m'
@@ -84,11 +87,16 @@ ok "key: $JKS"
 echo "  ${B}Keep a copy of the folder $KEYS somewhere safe.${N} Updates only install over the old app when they are signed with this same key."
 
 step "4. Repository"
+if ! gh repo view "$ME/$REPO" >/dev/null 2>&1 && gh repo view "$ME/$OLD" >/dev/null 2>&1; then
+    gh repo rename "$REPO" -R "$ME/$OLD" --yes >/dev/null || die "GitHub did not rename the repository."
+    ok "renamed $OLD to $REPO; old links keep working"
+fi
 if ! gh repo view "$ME/$REPO" >/dev/null 2>&1; then
     v=$(ask "  Should everyone be able to download the app and see its code? (y = public, n = only you)")
     case $v in [Yy]*) v=--public ;; *) v=--private ;; esac
-    gh repo create "$ME/$REPO" $v --description "Office Elite for Android, by Dedmon Technologies" >/dev/null || die "GitHub did not create the repository."
+    gh repo create "$ME/$REPO" $v >/dev/null || die "GitHub did not create the repository."
 fi
+gh repo edit "$ME/$REPO" --description "$ABOUT" >/dev/null 2>&1
 base64 "$JKS" | tr -d '\n' | gh secret set KEYSTORE_BASE64 -R "$ME/$REPO" >/dev/null || die "The key could not be stored in the repository's secrets."
 gh secret set KEYSTORE_PASSWORD -R "$ME/$REPO" < "$PW" >/dev/null || die "The key's password could not be stored."
 gh secret set KEY_PASSWORD -R "$ME/$REPO" < "$KP" >/dev/null || die "The key's password could not be stored."
@@ -101,7 +109,7 @@ git config --global --get-all safe.directory 2>/dev/null | grep -qxF "$PWD" || g
 git config user.name "$ME"
 git config user.email "$(gh api user -q .id)+$ME@users.noreply.github.com"
 git add -A
-git diff --cached --quiet || git commit -q -m "Office Elite $(cat VERSION) for Android"
+git diff --cached --quiet || git commit -q -m "Office Elite $(cat VERSION)"
 git remote remove origin 2>/dev/null
 git remote add origin "https://github.com/$ME/$REPO.git"
 before=$(gh run list -R "$ME/$REPO" -w android.yml -L 1 --json databaseId -q '.[0].databaseId' 2>/dev/null)
@@ -109,11 +117,28 @@ git fetch -q origin main 2>/dev/null
 if [ "$(git rev-parse HEAD)" = "$(git rev-parse -q --verify origin/main)" ]; then
     gh workflow run android.yml -R "$ME/$REPO" >/dev/null || die "The build could not be started."
 else
-    git push -q -u origin main || die "The upload was refused. If the repository already had other files in it, run this with another name: REPO=office-elite-app bash setup.sh"
+    git push -q -u origin main || die "The upload was refused. If the repository already had other files in it, run this with another name: REPO=Office-Elite-Suite bash setup.sh"
 fi
 ok "uploaded"
 
-step "6. Build (GitHub does this; about 15 to 25 minutes)"
+step "6. Windows and Linux downloads"
+gh release view "$V" -R "$ME/$REPO" >/dev/null 2>&1 || gh release create "$V" -R "$ME/$REPO" --target main --title "Office Elite $(cat VERSION)" --notes-file docs/release.md --latest >/dev/null \
+    || echo "  The release page could not be made yet; the build makes it."
+for k in Windows Linux; do
+    if gh release view "$V" -R "$ME/$REPO" --json assets -q '.assets[].name' 2>/dev/null | grep -qx "Office-Elite-$k.zip"; then
+        ok "$k is already there"; continue
+    fi
+    f=$(ls -t /sdcard/Download/Office-Elite-[0-9]*"$k"*.zip /sdcard/Download/Office-Elite-"$k"*.zip 2>/dev/null | head -1)
+    if [ -z "$f" ]; then
+        missing="${missing:-} $k"; echo "  Office-Elite-$(cat VERSION)-$k.zip is not in Downloads. Save it there from the chat and run this again."; continue
+    fi
+    t=$(mktemp -d); ln -s "$f" "$t/Office-Elite-$k.zip"
+    echo "  Uploading $k ($(du -hL "$f" | cut -f1)). On a phone connection this takes a few minutes."
+    gh release upload "$V" "$t/Office-Elite-$k.zip" -R "$ME/$REPO" --clobber >/dev/null && ok "$k is on the release page" || { missing="${missing:-} $k"; echo "  The upload of $k broke off. Run this again to retry."; }
+    unlink "$t/Office-Elite-$k.zip"; rmdir "$t"
+done
+
+step "7. Android build (GitHub does this; about 15 to 25 minutes)"
 command -v termux-wake-lock >/dev/null && termux-wake-lock
 id=
 for _ in $(seq 40); do
@@ -125,7 +150,9 @@ done
 echo "  You can close this; the build goes on. Watch it at https://github.com/$ME/$REPO/actions"
 while :; do
     s=$(gh run view "$id" -R "$ME/$REPO" --json status,conclusion,jobs -q '.status + " " + .conclusion + "|" + ([.jobs[] | "\(.name): \(if .conclusion == "" then .status else .conclusion end)"] | join(", "))' 2>/dev/null) || { sleep 15; continue; }
-    printf '\r\e[K  %s' "$(printf '%s' "${s#*|}" | cut -c1-$(( $(tput cols 2>/dev/null || echo 80) - 4 )))"
+    w=$(stty size </dev/tty 2>/dev/null | cut -d' ' -f2); case $w in ''|0|*[!0-9]*) w=50 ;; esac
+    t=${s#*|}; t=${t//in_progress/working}; t=${t//success/ok}; t=${t//Build /}; t=${t//Try it on Android /test }; t=${t//Publish the APK/publish}
+    printf '\r\e[K  %s' "$(printf '%s' "$t" | cut -c1-$((w - 4)))"
     case $s in completed*) echo; break ;; esac
     sleep 15
 done
@@ -134,10 +161,11 @@ if [[ $s != "completed success"* ]]; then
     gh run view "$id" -R "$ME/$REPO" --log-failed > "$LOG" 2>&1
     die "The build did not finish. What went wrong is in Download/office-elite-build-log.txt"
 fi
-ok "built, tried on two Android versions, and signed"
+ok "built, tried on test phones, and signed"
 
-step "7. Your app"
-gh release download -R "$ME/$REPO" -p 'Office-Elite-Android.apk' -D /sdcard/Download --clobber || die "Download it from https://github.com/$ME/$REPO/releases"
+step "8. Your app"
+gh release download "$V" -R "$ME/$REPO" -p 'Office-Elite-Android.apk' -D /sdcard/Download --clobber || die "Download it from https://github.com/$ME/$REPO/releases"
 ok "Download/Office-Elite-Android.apk"
-echo "  Link for everyone (public repository): https://github.com/$ME/$REPO/releases/latest/download/Office-Elite-Android.apk"
+echo "  Your page: https://github.com/$ME/$REPO"
+[ -z "${missing:-}" ] || echo "  ${B}Still missing on it:$missing.${N} Save the zip to Downloads and run this again."
 command -v termux-open >/dev/null && termux-open /sdcard/Download/Office-Elite-Android.apk

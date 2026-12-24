@@ -12,6 +12,7 @@ import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.graphics.Point;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.CancellationSignal;
 import android.os.Environment;
@@ -27,6 +28,7 @@ import android.provider.OpenableColumns;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
 import android.view.View;
+import android.view.WindowInsets;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
@@ -42,10 +44,13 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.lang.reflect.InvocationHandler;
+import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
 
 /** The one window: the program's screen, and everything only the phone can do (keyboard, camera, printing, links, clipboard). */
 public class MainActivity extends Activity implements Office.Listener {
-    private static final int ASK = 1, CAMERA = 2;
+    private static final int ASK = 1, CAMERA = 2, SETTINGS = 3;
     private Office office;
     private Screen screen;
     private LinearLayout wait;
@@ -63,13 +68,61 @@ public class MainActivity extends Activity implements Office.Listener {
         root.addView(screen, -1, -1);
         root.addView(waiting(), -1, -1);
         setContentView(root);
-        root.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+        root.setBackgroundColor(0xffcfd2d3);
+        root.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
+            @Override public WindowInsets onApplyWindowInsets(View v, WindowInsets i) {
+                int[] c = cutout(i);                       // newer Android draws the app under its bars, the camera hole and the keyboard
+                v.setPadding(Math.max(i.getSystemWindowInsetLeft(), c[0]), Math.max(i.getSystemWindowInsetTop(), c[1]),
+                    Math.max(i.getSystemWindowInsetRight(), c[2]), Math.max(i.getSystemWindowInsetBottom(), c[3]));
+                return i.consumeSystemWindowInsets();
+            }
+        });
+        View decor = getWindow().getDecorView();
+        decor.setSystemUiVisibility(decor.getSystemUiVisibility() | View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | 0x10);      // dark symbols on both bars
+        listenForBack();
+        screen.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
             @Override public void onLayoutChange(View v, int l, int t, int r, int bo, int ol, int ot, int or, int ob) {
                 if (r - l > 0 && bo - t > 0)
                     sized(r - l, bo - t);
             }
         });
         take(getIntent());
+    }
+
+    private static int[] cutout(WindowInsets i) {
+        int[] r = new int[4];
+        if (Build.VERSION.SDK_INT >= 28)
+            try {
+                Object c = WindowInsets.class.getMethod("getDisplayCutout").invoke(i);
+                String[] side = {"Left", "Top", "Right", "Bottom"};
+                for (int k = 0; c != null && k < 4; k++)
+                    r[k] = (Integer) c.getClass().getMethod("getSafeInset" + side[k]).invoke(c);
+            } catch (Exception ignored) {
+            }
+        return r;
+    }
+
+    /** Android 16 no longer calls onBackPressed; it wants to be told who listens. */
+    private void listenForBack() {
+        if (Build.VERSION.SDK_INT < 33)
+            return;
+        try {
+            Class<?> call = Class.forName("android.window.OnBackInvokedCallback"), desk = Class.forName("android.window.OnBackInvokedDispatcher");
+            Object me = Proxy.newProxyInstance(call.getClassLoader(), new Class<?>[] {call}, new InvocationHandler() {
+                @Override public Object invoke(Object self, Method m, Object[] a) {
+                    switch (m.getName()) {
+                        case "onBackInvoked": onBackPressed(); return null;
+                        case "hashCode": return System.identityHashCode(self);
+                        case "equals": return self == a[0];
+                        case "toString": return "back";
+                        default: return null;
+                    }
+                }
+            });
+            desk.getMethod("registerOnBackInvokedCallback", int.class, call).invoke(Activity.class.getMethod("getOnBackInvokedDispatcher").invoke(this), 0, me);
+        } catch (Exception e) {
+            android.util.Log.w("OfficeElite", "back", e);
+        }
     }
 
     private View waiting() {
@@ -138,35 +191,74 @@ public class MainActivity extends Activity implements Office.Listener {
         }
     }
 
+    /** May the app use the phone's shared folders freely? */
+    private boolean allowed() {
+        if (Build.VERSION.SDK_INT >= 30)
+            try {
+                return (Boolean) Environment.class.getMethod("isExternalStorageManager").invoke(null);
+            } catch (Exception e) {
+                return false;
+            }
+        return checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    /** The phone's shared storage; newer Android lets every app save in Documents and Download there, even without the permission. */
+    private File storage() {
+        return allowed() || Build.VERSION.SDK_INT >= 30 ? Environment.getExternalStorageDirectory() : null;
+    }
+
     private void begin() {
-        if (checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED && !asked) {
-            asked = true;
+        asked = true;
+        if (allowed()) {
+            launch();
+        } else if (Build.VERSION.SDK_INT < 30) {
             say.setText("Allow access to files, so Office Elite can open and save in this phone's Documents and Downloads.");
             requestPermissions(new String[] {Manifest.permission.WRITE_EXTERNAL_STORAGE, Manifest.permission.READ_EXTERNAL_STORAGE}, ASK);
-            return;
-        }
-        launch();
+        } else if (getPreferences(MODE_PRIVATE).getBoolean("files-asked", false)) {
+            launch();
+        } else
+            new AlertDialog.Builder(this).setTitle("Your files").setCancelable(false)
+                .setMessage("To open and save documents anywhere on this phone, turn on \u201cAllow access to manage all files\u201d on the next page, then come back.\n\n"
+                    + "Without it, Office Elite only sees files it made itself.")
+                .setPositiveButton("Next", new DialogInterface.OnClickListener() { @Override public void onClick(DialogInterface d, int i) { settings(); } })
+                .setNegativeButton("Not now", new DialogInterface.OnClickListener() { @Override public void onClick(DialogInterface d, int i) { answered(); } }).show();
+    }
+
+    private void settings() {
+        for (Intent i : new Intent[] {new Intent("android.settings.MANAGE_APP_ALL_FILES_ACCESS_PERMISSION", Uri.parse("package:" + getPackageName())),
+                new Intent("android.settings.MANAGE_ALL_FILES_ACCESS_PERMISSION")})
+            try {
+                startActivityForResult(i, SETTINGS);
+                return;
+            } catch (ActivityNotFoundException | SecurityException ignored) {
+            }
+        answered();
+    }
+
+    private void answered() {
+        getPreferences(MODE_PRIVATE).edit().putBoolean("files-asked", true).apply();
+        if (w > 0)
+            launch();
+        else
+            asked = false;                                 // the window is only just back; its first layout starts the program
     }
 
     @Override public void onRequestPermissionsResult(int code, String[] p, int[] got) {
         if (p.length > 0)
             launch();
-        else {                                             // the question was interrupted, for example by turning the phone
-            asked = false;
+        else                                               // the question was interrupted, for example by turning the phone
             begin();
-        }
     }
 
     private void launch() {
         asked = true;
-        boolean ok = checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED;
         say.setText("");
         bar.setIndeterminate(true);
         wait.setVisibility(View.VISIBLE);
         int[] z = fitted(w, h);
         String open = pending;
         pending = null;
-        office.start(z[0], z[1], z[2], z[3], ok ? Environment.getExternalStorageDirectory() : null, open);
+        office.start(z[0], z[1], z[2], z[3], storage(), open);
     }
 
     @Override protected void onStart() {
@@ -235,15 +327,23 @@ public class MainActivity extends Activity implements Office.Listener {
     /** The file itself when it lies in the phone's shared folders, so that Save writes it back there. */
     private String direct(Uri u) {
         String p = null;
+        String way = u.getPath() == null ? "" : u.getPath();
         try {
             if ("file".equals(u.getScheme()))
                 p = u.getPath();
+            else if ("com.sec.android.app.myfiles.FileProvider".equals(u.getAuthority()) && way.startsWith("/device_storage/"))
+                p = Environment.getExternalStorageDirectory() + way.substring(15);
+            else if ("media".equals(u.getAuthority()))
+                try (Cursor c = getContentResolver().query(u, new String[] {"_data"}, null, null, null)) {
+                    if (c != null && c.moveToFirst())
+                        p = c.getString(0);
+                }
             else if ("com.android.externalstorage.documents".equals(u.getAuthority())) {
                 String id = DocumentsContract.getDocumentId(u);
                 if (id.startsWith("primary:"))
                     p = Environment.getExternalStorageDirectory() + "/" + id.substring(8);
             }
-        } catch (IllegalArgumentException ignored) {
+        } catch (RuntimeException ignored) {
         }
         return p != null && !p.contains("..") && new File(p).canRead() ? p : null;
     }
@@ -258,8 +358,7 @@ public class MainActivity extends Activity implements Office.Listener {
         if (name == null)
             name = u.getLastPathSegment() == null ? "File" : u.getLastPathSegment();
         name = name.replaceAll("[/\\\\\\x00-\\x1f]", "_");
-        boolean ok = checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED;
-        File dir = ok ? new File(Environment.getExternalStorageDirectory(), "Documents/Office Elite") : new File(getFilesDir(), "received");
+        File dir = storage() != null ? new File(Environment.getExternalStorageDirectory(), "Documents/Office Elite") : new File(getFilesDir(), "received");
         if (!dir.isDirectory() && !dir.mkdirs())
             dir = new File(getFilesDir(), "received");
         dir.mkdirs();
@@ -391,6 +490,8 @@ public class MainActivity extends Activity implements Office.Listener {
     }
 
     @Override protected void onActivityResult(int code, int result, Intent data) {
+        if (code == SETTINGS && office.state == Office.STOPPED)
+            answered();
         if (code != CAMERA)
             return;
         File f = Files.photo(this);

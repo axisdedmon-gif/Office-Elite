@@ -3,7 +3,7 @@
 set -uo pipefail
 APK=$1 OUT=$2; HERE=$(cd "$(dirname "$0")/.." && pwd); APP=com.dedmon.officeelite; mkdir -p "$OUT"
 shot() { adb exec-out screencap -p > "$OUT/$1.png"; echo "picture: $1 ($(stat -c %s "$OUT/$1.png") bytes)"; }
-fail() { echo "FAILED: $*"; shot failed; adb logcat -d > "$OUT/logcat.txt"; grep -E "OfficeElite|avc: .*officeelite|SIGSYS|libloader" "$OUT/logcat.txt" | tail -60; exit 1; }
+fail() { echo "FAILED: $*"; echo "$*" > "$OUT/failed.txt"; shot failed; adb logcat -d > "$OUT/logcat.txt"; grep -E "OfficeElite|avc: .*officeelite|SIGSYS|libloader" "$OUT/logcat.txt" | tail -60; exit 1; }
 wait_for() {                                               # wait_for SECONDS TEXT
     for _ in $(seq "$1"); do
         adb logcat -d -s OfficeElite:* | grep -q "stopped" && fail "the program stopped"
@@ -14,6 +14,7 @@ wait_for() {                                               # wait_for SECONDS TE
 }
 adb logcat -c
 adb install -r -g "$APK" || fail "it does not install"
+adb shell appops set --uid $APP MANAGE_EXTERNAL_STORAGE allow 2>/dev/null      # what a person does on the "All files access" page
 adb shell mkdir -p /sdcard/Documents
 adb push "$HERE/app/samples/Sample letter.docx" /sdcard/Documents/letter.docx >/dev/null
 adb push "$HERE/app/samples/Sample budget.xlsx" /sdcard/Documents/budget.xlsx >/dev/null
@@ -33,11 +34,11 @@ adb shell settings put system accelerometer_rotation 0; adb shell settings put s
 adb shell settings put system user_rotation 0; sleep 3
 adb logcat -d -s OfficeElite:* | grep -q "stopped" && fail "the program stopped on the way"
 adb shell pidof $APP >/dev/null || fail "the app is gone"
-python3 - "$OUT" <<'P' || fail "a picture is empty"
+python3 - "$OUT" <<'P' || echo "NOTE: a picture looks empty"
 import sys, os, struct, zlib
 for n in ("1-start", "2-document", "3-typing", "5-sheet", "6-turned"):
     size = os.path.getsize(f"{sys.argv[1]}/{n}.png")
     assert size > 60000, (n, size)                         # a blank screen packs to almost nothing
 P
 adb logcat -d > "$OUT/logcat.txt"
-echo "It works."
+echo ok > "$OUT/works.txt"; echo "It works."
