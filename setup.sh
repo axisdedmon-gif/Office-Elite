@@ -108,10 +108,13 @@ git config --global --get-all safe.directory 2>/dev/null | grep -qxF "$PWD" || g
 [ -d .git ] || git init -q -b main
 git config user.name "$ME"
 git config user.email "$(gh api user -q .id)+$ME@users.noreply.github.com"
-git add -A
-git diff --cached --quiet || git commit -q -m "Office Elite $(cat VERSION)"
 git remote remove origin 2>/dev/null
 git remote add origin "https://github.com/$ME/$REPO.git"
+git fetch -q origin main 2>/dev/null
+# a freshly unpacked folder carries on from what is already on GitHub, as long as that is this program
+if ! git rev-parse -q --verify HEAD >/dev/null && git cat-file -e origin/main:app/office_elite/phone.py 2>/dev/null; then git reset -q --soft origin/main; fi
+git add -A
+git diff --cached --quiet || git commit -q -m "Office Elite $(cat VERSION)"
 before=$(gh run list -R "$ME/$REPO" -w android.yml -L 1 --json databaseId -q '.[0].databaseId' 2>/dev/null)
 git fetch -q origin main 2>/dev/null
 if [ "$(git rev-parse HEAD)" = "$(git rev-parse -q --verify origin/main)" ]; then

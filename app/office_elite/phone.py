@@ -577,6 +577,27 @@ def fit_view(v):
     return False
 
 
+def keep_fitted(v):
+    """The space for the page settles in its own time (a slow phone, a panel stepping aside): fit again whenever it changes."""
+    canvas = getattr(v, "canvas", None)
+    if canvas is None:
+        return
+    seen = [None]
+
+    def sized(_, a):
+        if a.width != seen[0]:
+            seen[0] = a.width
+            GLib.timeout_add(60, fit_view, v)
+    canvas.area.connect("size-allocate", sized)
+    for name in ("cmd_zoom_in", "cmd_zoom_out", "cmd_zoom_reset"):
+        real = getattr(v, name, None)
+        if real is not None:
+            def go(real=real):
+                v._phone_fit = False
+                return real()
+            setattr(v, name, go)
+
+
 # ---------------------------------------------------------------- camera, printing, links, clipboard
 
 class Camera(scan.Scanner):
@@ -816,6 +837,7 @@ def install(app_module):
     def add_session(self, s):
         v = add(self, s)
         GLib.timeout_add(80, fit_view, v)
+        keep_fitted(v)
         return v
     A.OfficeWindow.add_session = add_session
 
