@@ -1,0 +1,7 @@
+f76a5878b0e6d16415cf0cd24ffc21090845fef3bc4ada45e57ea86b6c8fb75b http://archive.ubuntu.com/ubuntu/pool/main/x/xorg-server/xorg-server_21.1.12.orig.tar.gz
+a944df7b6837c8fa2067f6a5fc25d89b0acc4011cd0bc085106a03557fb502fc http://archive.ubuntu.com/ubuntu/pool/main/libx/libxfont/libxfont_2.0.6.orig.tar.gz
+b55039f70959a1b2f02f4ec8db071e5170528d2c9180b30575dccf7510d7fb9f http://archive.ubuntu.com/ubuntu/pool/main/libf/libfontenc/libfontenc_1.1.8.orig.tar.gz
+0561690544796e25cfbd71806ba1b0d797ffe464e9796411123e79450f71db38 http://archive.ubuntu.com/ubuntu/pool/main/libx/libxcvt/libxcvt_0.1.2.orig.tar.xz
+48ed850ce772fef1b44ca23639b0a57e38884045ed2cbb18ab137ef33ec713f9 http://archive.ubuntu.com/ubuntu/pool/main/x/xtrans/xtrans_1.4.0.orig.tar.gz
+04d7cb73e608b41713b63ef915577f7f5d75e95b1b33174e82e05687fdb6cfaf http://ports.ubuntu.com/pool/main/g/glibc/libc6_2.39-0ubuntu8_arm64.deb
+af36c7ac770770fe3d3c10e85d6bc538e76e57570ba7db7d397fb9f654783ef3 http://archive.ubuntu.com/ubuntu/pool/main/g/glibc/libc6_2.39-0ubuntu8_amd64.deb

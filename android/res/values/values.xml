@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Office Elite™</string>
+    <color name="silver">#CFD2D3</color>
+    <color name="silver_low">#B9BFC1</color>
+    <color name="tile">#2A3035</color>
+    <style name="Office" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/silver</item>
+        <item name="android:statusBarColor">@color/silver</item>
+        <item name="android:navigationBarColor">@color/silver_low</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:colorAccent">#4F8F80</item>
+    </style>
+</resources>

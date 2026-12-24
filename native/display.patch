@@ -1,0 +1,96 @@
+--- a/os/connection.c	2026-12-24 12:36:33.436160665 -0600
++++ b/os/connection.c	2026-12-24 12:36:57.654507457 -0600
+@@ -83,6 +83,8 @@
+ 
+ #ifndef WIN32
+ #include <sys/socket.h>
++#include <sys/un.h>
++#include <fcntl.h>
+ 
+ #if defined(TCPCONN)
+ #include <netinet/in.h>
+@@ -238,12 +240,42 @@
+  *    At initialization, create the sockets to listen on for new clients.
+  *****************/
+ 
++/* One private socket at the path in OE_SOCKET, inside the program's own folder. */
++static Bool
++ListenOnPrivatePath(void)
++{
++    const char *path = getenv("OE_SOCKET");
++    struct sockaddr_un a = { .sun_family = AF_UNIX };
++    int fd;
++
++    if (!path || strlen(path) >= sizeof(a.sun_path))
++        return FALSE;
++    strcpy(a.sun_path, path);
++    unlink(path);
++    fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
++    if (fd < 0 || bind(fd, (struct sockaddr *) &a, sizeof(a)) || listen(fd, 16))
++        FatalError("Cannot listen on %s: %s\n", path, strerror(errno));
++    fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK);
++    ListenOnOpenFD(fd, 1);
++    return ListenTransCount > 0;
++}
++
+ void
+ CreateWellKnownSockets(void)
+ {
+     int i;
+     int partial;
+ 
++    if (ListenOnPrivatePath()) {
++        OsSignal(SIGPIPE, SIG_IGN);
++        OsSignal(SIGHUP, AutoResetServer);
++        OsSignal(SIGINT, GiveUp);
++        OsSignal(SIGTERM, GiveUp);
++        ResetHosts(display);
++        InitParentProcess();
++        return;
++    }
++
+     /* display is initialized to "0" by main(). It is then set to the display
+      * number if specified on the command line. */
+ 
+--- a/os/utils.c	2026-12-24 12:36:33.436241731 -0600
++++ b/os/utils.c	2026-12-24 12:51:39.611973486 -0600
+@@ -271,7 +271,7 @@
+     int len;
+     char port[20];
+ 
+-    if (nolock || NoListenAll)
++    if (nolock || NoListenAll || getenv("OE_SOCKET"))
+         return;
+     /*
+      * Path names
+@@ -398,7 +398,7 @@
+ void
+ UnlockServer(void)
+ {
+-    if (nolock || NoListenAll)
++    if (nolock || NoListenAll || getenv("OE_SOCKET"))
+         return;
+ 
+     if (!StillLocking) {
+--- a/xkb/ddxLoad.c	2026-12-24 12:36:33.435616847 -0600
++++ b/xkb/ddxLoad.c	2026-12-24 12:36:33.497639703 -0600
+@@ -461,6 +461,19 @@
+ static XkbDescPtr
+ XkbCompileKeymapForDevice(DeviceIntPtr dev, XkbRMLVOSet * rmlvo, int need)
+ {
++    /* The keyboard map is prepared in advance: no helper program has to run. */
++    if (getenv("OE_KEYMAP")) {
++        XkbDescPtr ready = NULL;
++        FILE *map = fopen(getenv("OE_KEYMAP"), "rb");
++
++        if (map) {
++            XkmReadFile(map, need, XkmAllIndicesMask, &ready);
++            fclose(map);
++        }
++        if (ready)
++            return ready;
++    }
++
+     XkbDescPtr xkb = NULL;
+     unsigned int provided;
+     XkbComponentNamesRec kccgst = { 0 };

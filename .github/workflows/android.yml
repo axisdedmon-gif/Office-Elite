@@ -1,0 +1,142 @@
+name: Android app
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      skip_test:
+        description: "Publish even if the test phone fails"
+        type: boolean
+        default: false
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  PARTS: gcc-aarch64-linux-gnu meson ninja-build pkg-config patchelf xkb-data x11-xkb-utils fonts-liberation libglib2.0-bin zip
+
+jobs:
+  build:
+    name: Build (${{ matrix.arch }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [aarch64, x86_64]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Keep the slow parts between builds
+        uses: actions/cache@v4
+        with:
+          path: |
+            work/dl
+            work/display-${{ matrix.arch }}/xorg-server-21.1.12/COPYING
+            work/display-${{ matrix.arch }}/*/COPYING
+            work/native-${{ matrix.arch }}
+          key: parts-${{ matrix.arch }}-${{ hashFiles('native/display.patch', 'tools/display.sh', 'tools/sources.txt', 'tools/toolkit-*.lock') }}
+      - name: Tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends $PARTS
+          sudo mkdir -p /opt/office-elite-android
+          sudo chown "$USER" /opt/office-elite-android
+      - name: Signing key
+        if: matrix.arch == 'aarch64'
+        env:
+          KEY: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEY" ]; then
+            printf '%s' "$KEY" | base64 -d > "$RUNNER_TEMP/key.jks"
+            echo "KEYSTORE=$RUNNER_TEMP/key.jks" >> "$GITHUB_ENV"
+          else
+            echo "::warning::No signing key is set in this repository, so this build is signed with a throw-away key. Run setup.sh to add one."
+          fi
+      - name: Build
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: tools/build.sh ${{ matrix.arch }} "$(cat VERSION)" $((13000 + GITHUB_RUN_NUMBER)) out/Office-Elite-Android-${{ matrix.arch }}.apk
+      - name: Remove the key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/key.jks"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apk-${{ matrix.arch }}
+          path: out/*.apk
+          compression-level: 0
+          if-no-files-found: error
+
+  try:
+    name: Try it on Android ${{ matrix.api }}
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [30, 34]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: apk-x86_64
+          path: out
+      - name: Allow fast virtual machines
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Install, open, type, take pictures
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          arch: x86_64
+          target: google_apis
+          profile: pixel_4
+          ram-size: 4096M
+          disk-size: 6G
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
+          script: bash tools/try.sh out/Office-Elite-Android-x86_64.apk shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pictures-android-${{ matrix.api }}
+          path: shots
+
+  release:
+    name: Publish the APK
+    needs: [build, try]
+    if: ${{ !cancelled() && needs.build.result == 'success' && (needs.try.result == 'success' || inputs.skip_test) }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      SIGNED: ${{ secrets.KEYSTORE_BASE64 != '' }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: apk-aarch64
+          path: out
+      - name: Release
+        run: |
+          if [ "$SIGNED" != true ]; then
+            echo "::warning::Not published: there is no signing key yet. The test APK is under Artifacts."
+            exit 0
+          fi
+          V=$(cat VERSION)
+          cd out
+          mv Office-Elite-Android-aarch64.apk Office-Elite-Android.apk
+          sha256sum Office-Elite-Android.apk > Office-Elite-Android.apk.sha256
+          printf 'Office Elite %s for Android phones and tablets (64-bit ARM, Android 8 or newer).\n\nOpen Office-Elite-Android.apk on the phone and allow installing from your browser or file manager when Android asks.\n' "$V" > notes.md
+          gh release create "v$V-$GITHUB_RUN_NUMBER" Office-Elite-Android.apk Office-Elite-Android.apk.sha256 \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Office Elite $V for Android" --notes-file notes.md --latest
