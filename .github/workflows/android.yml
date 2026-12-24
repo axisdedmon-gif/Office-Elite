@@ -121,6 +121,7 @@ jobs:
         run: |
           if [ -e shots/failed.txt ]; then
             echo "::error::Android ${{ matrix.api }}: $(cat shots/failed.txt)"
+            grep -E "OfficeElite|avc: .*officeelite|SIGSYS|loader|FATAL|AndroidRuntime" shots/logcat.txt | tail -80 || true
             exit 1
           elif [ ! -e shots/works.txt ]; then
             echo "::warning::The test phone itself did not come up, so Android ${{ matrix.api }} was not tried this time."

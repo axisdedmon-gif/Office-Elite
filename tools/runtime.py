@@ -91,12 +91,13 @@ for f in glob.glob(f"{P}/runtime/lib/**/*.so*", recursive=True) + glob.glob(f"{P
 REFUSED = {"aarch64": (99, 293, 435), "x86_64": (273, 334, 435)}[ARCH]           # set_robust_list, rseq, clone3
 
 
-def calm(b):
+def calm(b, loader=False):
     b, n = bytearray(b), 0
+    refused = REFUSED + ((21,) if loader and ARCH == "x86_64" else ())            # there the loader also asks for access(), before anything can help it
     if ARCH == "aarch64":
         w = list(struct.unpack(f"<{len(b) // 4}I", b[:len(b) // 4 * 4]))
         for i, x in enumerate(w):
-            if x in [0xD2800008 | nr << 5 for nr in REFUSED]:                    # mov x8, #nr
+            if x in [0xD2800008 | nr << 5 for nr in refused]:                    # mov x8, #nr
                 for j in range(i + 1, i + 14):
                     if w[j] == 0xD4000001:                                       # svc #0  ->  mov x0, #-38
                         struct.pack_into("<I", b, j * 4, 0x928004A0)
@@ -105,7 +106,7 @@ def calm(b):
                     if w[j] & 0xFFE0001F == 0xD2800008:
                         break
     else:
-        for nr in REFUSED:
+        for nr in refused:
             code = b"\xb8" + struct.pack("<I", nr)
             at = b.find(code)
             while at >= 0:
@@ -127,7 +128,7 @@ os.makedirs(f"{OUT}/jni")
 patched = {}
 for n in sorted(GLIBC | {LOADER}):
     src = glob.glob(f"{tmp}/usr/lib/{ARCH}-linux-gnu/{n}")[0]
-    data, k = calm(open(src, "rb").read())
+    data, k = calm(open(src, "rb").read(), n == LOADER)
     patched[n] = k
     d = f"{OUT}/jni/libloader.so" if n == LOADER else f"{P}/runtime/c/{n}"
     open(d, "wb").write(data)

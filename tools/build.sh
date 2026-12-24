@@ -21,7 +21,7 @@ tools/display.sh "$ARCH" "$ENV" "$W/native-$ARCH" > "$W/display-$ARCH.log" 2>&1 
 say "screen keeper and compatibility layer"
 N=$W/native-$ARCH; CC=$ARCH-linux-gnu-gcc
 $CC -O2 -Wall -o "$N/screen" native/screen.c -I"$ENV/include" -L"$ENV/lib" -Wl,-rpath-link,"$ENV/lib" -Wl,--allow-shlib-undefined -lX11 -lXext -lXtst -lXdamage -lXfixes -lXrandr -s
-$CC -O2 -Wall -shared -fPIC -o "$N/libshim.so" native/shim.c -ldl -s
+$CC -O2 -Wall -shared -fPIC -o "$N/libshim.so" native/shim.c -ldl -s -Wl,-z,initfirst
 say "parts"
 python3 tools/runtime.py "$ARCH" "$ENV" "$N" "$W/out-$ARCH"
 say "app"
